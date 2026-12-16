@@ -48,6 +48,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -86,6 +87,7 @@ ASGI_APPLICATION = "config.asgi.application"
 DB_ENGINE = os.getenv("DB_ENGINE", "auto").strip().lower()
 DB_HOST = os.getenv("DB_HOST", "localhost")
 DB_PORT = os.getenv("DB_PORT", "5432")
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
 
 def _postgres_reachable() -> bool:
@@ -107,21 +109,30 @@ def _postgres_reachable() -> bool:
         return False
 
 
-if DB_ENGINE == "sqlite":
-    _use_sqlite = True
-elif DB_ENGINE == "postgres":
-    _use_sqlite = False
-else:  # auto
-    _use_sqlite = not _postgres_reachable()
-
-if _use_sqlite:
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.sqlite3",
-            "NAME": BASE_DIR / "db.sqlite3",
+def _db_from_url(url: str) -> dict:
+    parsed = urlparse(url)
+    scheme = parsed.scheme.lower()
+    if scheme.startswith("postgres"):
+        return {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": (parsed.path or "").lstrip("/"),
+            "USER": parsed.username or "",
+            "PASSWORD": parsed.password or "",
+            "HOST": parsed.hostname or "",
+            "PORT": str(parsed.port or 5432),
+            "OPTIONS": {"sslmode": os.getenv("DB_SSLMODE", "require")},
         }
-    }
-else:
+    if scheme.startswith("sqlite"):
+        return {"ENGINE": "django.db.backends.sqlite3", "NAME": parsed.path or str(BASE_DIR / "db.sqlite3")}
+    raise ValueError(f"Unsupported DATABASE_URL scheme: {parsed.scheme}")
+
+
+if DATABASE_URL and DB_ENGINE in ("auto", "postgres"):
+    DATABASES = {"default": _db_from_url(DATABASE_URL)}
+elif DB_ENGINE == "sqlite":
+    _use_sqlite = True
+    DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": BASE_DIR / "db.sqlite3"}}
+elif DB_ENGINE == "postgres":
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
@@ -132,6 +143,20 @@ else:
             "PORT": DB_PORT,
         }
     }
+else:  # auto
+    if _postgres_reachable():
+        DATABASES = {
+            "default": {
+                "ENGINE": "django.db.backends.postgresql",
+                "NAME": os.getenv("POSTGRES_DB", "server_panel"),
+                "USER": os.getenv("POSTGRES_USER", "server_panel"),
+                "PASSWORD": os.getenv("POSTGRES_PASSWORD", ""),
+                "HOST": DB_HOST,
+                "PORT": DB_PORT,
+            }
+        }
+    else:
+        DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": BASE_DIR / "db.sqlite3"}}
 
 AUTH_USER_MODEL = "accounts.User"
 
@@ -157,12 +182,19 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+STORAGES = {
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+}
+
+# Reverse proxy (Render/Railway/Nginx) HTTPS terminatsiyasi uchun
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+USE_X_FORWARDED_HOST = True
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # ===== Sessions & cookies (B1-B4) =====
 SESSION_ENGINE = "django.contrib.sessions.backends.db"
 SESSION_COOKIE_HTTPONLY = True
-SESSION_COOKIE_SAMESITE = "Lax"
+SESSION_COOKIE_SAMESITE = os.getenv("SESSION_COOKIE_SAMESITE", "Lax")
 # B1: production (DEBUG=False) da standart Secure=True. Local HTTP (localhost) uchun
 # .env da SESSION_COOKIE_SECURE=False qilib qo'yiladi, aks holda brauzer cookie yubormaydi.
 SESSION_COOKIE_SECURE = env_bool("SESSION_COOKIE_SECURE", not DEBUG)
@@ -172,21 +204,23 @@ SESSION_IDLE_TIMEOUT = env_int("SESSION_IDLE_TIMEOUT", 900)  # sekund
 
 # ===== CSRF =====
 CSRF_COOKIE_HTTPONLY = False  # frontend X-CSRFToken o'qishi uchun
-CSRF_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = os.getenv("CSRF_COOKIE_SAMESITE", "Lax")
 # B1: CSRF cookie ham production'da Secure bo'ladi (DEBUG=False default True).
 CSRF_COOKIE_SECURE = env_bool("CSRF_COOKIE_SECURE", not DEBUG)
-CSRF_TRUSTED_ORIGINS = [
+_default_csrf_origins = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     "http://localhost:8000",
     "http://127.0.0.1:8000",
 ]
+CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()] or _default_csrf_origins
 
-# ===== CORS (dev) =====
-CORS_ALLOWED_ORIGINS = [
+# ===== CORS =====
+_default_cors_origins = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
 ]
+CORS_ALLOWED_ORIGINS = [o.strip() for o in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()] or _default_cors_origins
 CORS_ALLOW_CREDENTIALS = True
 
 # ===== Email (A10) =====
