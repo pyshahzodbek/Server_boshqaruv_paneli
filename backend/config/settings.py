@@ -120,7 +120,7 @@ def _db_from_url(url: str) -> dict:
             "PASSWORD": parsed.password or "",
             "HOST": parsed.hostname or "",
             "PORT": str(parsed.port or 5432),
-            "OPTIONS": {"sslmode": os.getenv("DB_SSLMODE", "require")},
+            "OPTIONS": {"sslmode": os.getenv("DB_SSLMODE", "prefer")},
         }
     if scheme.startswith("sqlite"):
         return {"ENGINE": "django.db.backends.sqlite3", "NAME": parsed.path or str(BASE_DIR / "db.sqlite3")}
@@ -182,6 +182,9 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+FRONTEND_DIST = BASE_DIR.parent / "frontend" / "dist"
+STATICFILES_DIRS = [p for p in [FRONTEND_DIST / "assets"] if p.exists()]
+WHITENOISE_ROOT = FRONTEND_DIST if FRONTEND_DIST.exists() else None
 STORAGES = {
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
 }
