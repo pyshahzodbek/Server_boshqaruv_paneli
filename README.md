@@ -107,6 +107,20 @@ oladi; qiymat bo'sh bo'lsa buyruq xato beradi.
 `.env.example` dagi qiymatlar — shablon. Haqiqiy demo parollarni faqat lokal `.env` ga yozing
 (`.env` `.gitignore` da).
 
+## Email tasdiqlash (ro'yxatdan o'tish)
+
+Email bilan ro'yxatdan o'tgan foydalanuvchi `email_verified=False` holatida yaratiladi va
+emailiga bir martalik tasdiqlash havolasi yuboriladi. Havola tasdiqlanmaguncha login bloklanadi
+(`403 email_not_verified`). Google OAuth'dan kelgan email tasdiqlangan hisoblanadi.
+
+Asosiy endpointlar:
+- `POST /api/auth/email/verify/` — `{"token": "..."}`.
+- `POST /api/auth/email/resend/` — `{"email": "..."}`; 60 soniyalik cheklov.
+
+Dev rejimida `EMAIL_BACKEND=console` bo'lsa, havola backend terminalida ko'rinadi. Haqiqiy
+inboxga yuborish uchun `.env` da SMTP sozlang (masalan, Gmail app password) — `EMAIL_BACKEND`,
+`EMAIL_HOST`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`.
+
 ## Google OAuth sozlash (A4–A7)
 
 1. Google Cloud Console → **APIs & Services → Credentials → Create OAuth client ID** (Web application).

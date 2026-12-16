@@ -1,14 +1,15 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { AuthShell } from "../components/AuthShell";
 import { Alert, Button, Input, Spinner } from "../components/ui";
 import { api, ensureCsrf, getApiError } from "../lib/api";
 
 export function RegisterPage() {
-  const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
+  const [done, setDone] = useState(false);
+  const [emailSent, setEmailSent] = useState(true);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -18,8 +19,13 @@ export function RegisterPage() {
     setLoading(true);
     try {
       await ensureCsrf();
-      await api.post("/auth/register/", { email, full_name: fullName, password });
-      navigate("/login", { replace: true });
+      const res = await api.post("/auth/register/", {
+        email,
+        full_name: fullName,
+        password,
+      });
+      setEmailSent(res.data.email_sent !== false);
+      setDone(true);
     } catch (err) {
       setError(getApiError(err));
     } finally {
@@ -29,6 +35,30 @@ export function RegisterPage() {
 
   return (
     <AuthShell title="Ro'yxatdan o'tish" subtitle="Yangi hisob yaratish">
+      {done ? (
+        <div className="space-y-4">
+          {emailSent ? (
+            <Alert kind="success">
+              Ro'yxatdan o'tdingiz. Emailingizga tasdiqlash havolasi yuborildi. Havolani
+              tasdiqlagandan keyin tizimga kirishingiz mumkin.
+            </Alert>
+          ) : (
+            <Alert kind="error">
+              Ro'yxatdan o'tdingiz, lekin email yuborilmadi. Quyidagi havola orqali qayta
+              yuborishni sinab ko'ring.
+            </Alert>
+          )}
+          <Link
+            to={`/verify-email?email=${encodeURIComponent(email)}`}
+            className="block text-center text-sm text-brand-600 hover:underline"
+          >
+            Tasdiqlash havolasini qayta yuborish
+          </Link>
+          <Link to="/login" className="block text-center text-sm text-brand-600 hover:underline">
+            Kirishga o'tish
+          </Link>
+        </div>
+      ) : (
       <form onSubmit={onSubmit} className="space-y-4">
         {error && <Alert kind="error">{error}</Alert>}
         <div>
@@ -50,6 +80,7 @@ export function RegisterPage() {
           {loading ? <Spinner /> : "Ro'yxatdan o'tish"}
         </Button>
       </form>
+      )}
       <p className="mt-4 text-center text-sm text-slate-500">
         Hisobingiz bormi?{" "}
         <Link to="/login" className="text-brand-600 hover:underline">

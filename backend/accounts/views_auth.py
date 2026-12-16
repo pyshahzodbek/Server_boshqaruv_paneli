@@ -19,6 +19,7 @@ from .serializers import LoginSerializer, RegisterSerializer, UserSerializer
 from .services import verify_totp_code
 from .models import BackupCode
 from .session_utils import track_session
+from .views_email import send_verification_email
 
 
 @method_decorator(ensure_csrf_cookie, name="dispatch")
@@ -36,8 +37,26 @@ class RegisterView(APIView):
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
-        log_event(request, action="user.register", resource=f"user:{user.id}", user=user, email=user.email)
-        return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
+        email_sent = send_verification_email(request, user)
+        log_event(
+            request,
+            action="user.register",
+            resource=f"user:{user.id}",
+            user=user,
+            email=user.email,
+            metadata={"email_verification_required": True},
+        )
+        return Response(
+            {
+                "detail": "Ro'yxatdan o'tdingiz. Emailingizga tasdiqlash havolasi yuborildi."
+                if email_sent
+                else "Ro'yxatdan o'tdingiz, lekin email yuborilmadi. Tasdiqlash havolasini qayta yuboring.",
+                "code": "email_verification_required",
+                "email_sent": email_sent,
+                "user": UserSerializer(user).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
 
 def _totp_or_backup_valid(user, code: str) -> bool:
@@ -96,6 +115,15 @@ def perform_login_checks(request, serializer):
         return None, Response(
             {"detail": "Email yoki parol xato.", "code": "invalid_credentials"},
             status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    if not authenticated.email_verified:
+        log_event(request, action="auth.login.email_unverified", resource="auth",
+                  result=AuditLog.Result.DENIED, user=authenticated)
+        return None, Response(
+            {"detail": "Emailingiz hali tasdiqlanmagan. Tasdiqlash havolasini qayta yuboring.",
+             "code": "email_not_verified"},
+            status=status.HTTP_403_FORBIDDEN,
         )
 
     # A9: 2FA

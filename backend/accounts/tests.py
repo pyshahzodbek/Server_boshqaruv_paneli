@@ -12,7 +12,13 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from access_requests.models import AccessRequest
-from accounts.models import PasswordResetToken, Permission, Role, User
+from accounts.models import (
+    EmailVerificationToken,
+    PasswordResetToken,
+    Permission,
+    Role,
+    User,
+)
 from accounts.services import verify_google_id_token
 from audit.models import AuditLog
 from servers.models import Server, ServerGroup
@@ -57,15 +63,29 @@ class BaseSetup(TestCase):
         self.alpha = ServerGroup.objects.create(name="Alpha")
         self.beta = ServerGroup.objects.create(name="Beta")
 
-        self.admin = User.objects.create_user("admin@test.local", ADMIN_PW, role=self.roles["admin"])
+        self.admin = User.objects.create_user(
+            "admin@test.local", ADMIN_PW, role=self.roles["admin"], email_verified=True
+        )
         self.op_alpha = User.objects.create_user(
-            "op_alpha@test.local", OPERATOR_PW, role=self.roles["operator"], group=self.alpha
+            "op_alpha@test.local",
+            OPERATOR_PW,
+            role=self.roles["operator"],
+            group=self.alpha,
+            email_verified=True,
         )
         self.op_beta = User.objects.create_user(
-            "op_beta@test.local", OPERATOR_PW, role=self.roles["operator"], group=self.beta
+            "op_beta@test.local",
+            OPERATOR_PW,
+            role=self.roles["operator"],
+            group=self.beta,
+            email_verified=True,
         )
         self.viewer = User.objects.create_user(
-            "viewer@test.local", VIEWER_PW, role=self.roles["viewer"], group=self.alpha
+            "viewer@test.local",
+            VIEWER_PW,
+            role=self.roles["viewer"],
+            group=self.alpha,
+            email_verified=True,
         )
 
         self.alpha_srv = Server.objects.create(name="alpha-1", ip_address="10.0.0.1", group=self.alpha)
@@ -80,6 +100,7 @@ class BaseSetup(TestCase):
 
 
 class AuthenticationTests(BaseSetup):
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_a1_a2_register_hashes_with_argon2(self):
         resp = self.client.post(
             "/api/auth/register/",
@@ -89,6 +110,10 @@ class AuthenticationTests(BaseSetup):
         self.assertEqual(resp.status_code, 201)
         user = User.objects.get(email="new@test.local")
         self.assertTrue(user.password.startswith("argon2"))
+        self.assertFalse(user.email_verified)
+        self.assertTrue(resp.data["email_sent"])
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("/verify-email?token=", mail.outbox[0].body)
 
     def test_a3_weak_password_rejected(self):
         resp = self.client.post(
@@ -124,6 +149,82 @@ class AuthenticationTests(BaseSetup):
     def test_a8_failure_is_audited(self):
         self.login(self.viewer.email, "WrongPass123!")
         self.assertTrue(AuditLog.objects.filter(action="auth.login.failed").exists())
+
+
+class EmailVerificationTests(BaseSetup):
+    def _register(self, email="new@test.local", password="Strong12345!"):
+        resp = self.client.post(
+            "/api/auth/register/",
+            {"email": email, "full_name": "New", "password": password},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 201)
+        user = User.objects.get(email=email)
+        body = mail.outbox[-1].body
+        self.assertIn("/verify-email?token=", body)
+        token = body.split("token=")[1].splitlines()[0].strip()
+        return user, token
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_registration_requires_verification_before_login(self):
+        user, token = self._register()
+        self.assertFalse(user.email_verified)
+
+        stored = EmailVerificationToken.objects.get(user=user)
+        self.assertNotEqual(stored.token_hash, token)
+
+        login = self.login(user.email, "Strong12345!")
+        self.assertEqual(login.status_code, 403)
+        self.assertEqual(login.data["code"], "email_not_verified")
+
+        verify = self.client.post(
+            "/api/auth/email/verify/", {"token": token}, format="json"
+        )
+        self.assertEqual(verify.status_code, 200)
+        user.refresh_from_db()
+        self.assertTrue(user.email_verified)
+
+        self.assertEqual(self.login(user.email, "Strong12345!").status_code, 200)
+
+        reused = self.client.post(
+            "/api/auth/email/verify/", {"token": token}, format="json"
+        )
+        self.assertEqual(reused.status_code, 400)
+        self.assertEqual(reused.data["code"], "invalid_token")
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_expired_verification_token_rejected(self):
+        user, token = self._register()
+        obj = EmailVerificationToken.objects.get(user=user)
+        obj.expires_at = timezone.now() - timedelta(minutes=1)
+        obj.save(update_fields=["expires_at"])
+
+        resp = self.client.post(
+            "/api/auth/email/verify/", {"token": token}, format="json"
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.data["code"], "invalid_token")
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_resend_is_generic_and_sends_new_token(self):
+        user, _ = self._register()
+        EmailVerificationToken.objects.filter(user=user).update(
+            created_at=timezone.now()
+            - timedelta(seconds=settings.SECURITY["EMAIL_VERIFICATION_RESEND_SECONDS"] + 1)
+        )
+
+        resp = self.client.post(
+            "/api/auth/email/resend/", {"email": user.email}, format="json"
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("tasdiqlash havolasi", resp.data["detail"].lower())
+        self.assertEqual(len(mail.outbox), 2)
+
+        unknown = self.client.post(
+            "/api/auth/email/resend/", {"email": "nobody@test.local"}, format="json"
+        )
+        self.assertEqual(unknown.status_code, 200)
+        self.assertEqual(len(mail.outbox), 2)
 
 
 class AuthorizationTests(BaseSetup):

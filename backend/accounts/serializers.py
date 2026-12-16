@@ -36,8 +36,11 @@ class RegisterSerializer(serializers.Serializer):
     def validate_email(self, value):
         value = value.strip().lower()
         if User.objects.filter(email__iexact=value).exists():
-            # Bir xil javob (enumeration oldini olish)
-            raise serializers.ValidationError("Bu email bilan ro'yxatdan o'tib bo'lmaydi.")
+            # Email mavjudligini to'liq oshkor qilmaydigan, lekin foydalanuvchiga
+            # tasdiqlash havolasini qayta yuborish imkonini eslatadigan xabar.
+            raise serializers.ValidationError(
+                "Bu email allaqachon ro'yxatdan o'tgan. Kirish yoki tasdiqlash havolasini qayta yuboring."
+            )
         return value
 
     def validate_password(self, value):
@@ -54,7 +57,7 @@ class RegisterSerializer(serializers.Serializer):
             password=validated_data["password"],
             full_name=validated_data.get("full_name", ""),
             role=viewer,
-            email_verified=True,
+            email_verified=False,
         )
         return user
 

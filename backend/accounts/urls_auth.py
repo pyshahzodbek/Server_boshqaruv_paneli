@@ -1,10 +1,12 @@
 from django.urls import path
 
-from . import views_2fa, views_auth, views_oauth, views_password, views_token
+from . import views_2fa, views_auth, views_email, views_oauth, views_password, views_token
 
 urlpatterns = [
     path("csrf/", views_auth.CsrfTokenView.as_view(), name="csrf"),
     path("register/", views_auth.RegisterView.as_view(), name="register"),
+    path("email/verify/", views_email.EmailVerifyView.as_view(), name="email-verify"),
+    path("email/resend/", views_email.EmailResendView.as_view(), name="email-resend"),
     path("login/", views_auth.LoginView.as_view(), name="login"),
     path("logout/", views_auth.LogoutView.as_view(), name="logout"),
     path("logout-all/", views_auth.LogoutAllView.as_view(), name="logout-all"),

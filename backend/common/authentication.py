@@ -21,6 +21,11 @@ class TokenRevoked(AuthenticationFailed):
     default_code = "token_revoked"
 
 
+class EmailNotVerified(AuthenticationFailed):
+    default_detail = "Email tasdiqlanmagan."
+    default_code = "email_not_verified"
+
+
 class SessionAuthentication401(SessionAuthentication):
     """SessionAuthentication, lekin autentifikatsiya bo'lmasa 401 qaytaradi (403 emas).
 
@@ -57,6 +62,8 @@ class JWTAuthentication(BaseAuthentication):
             raise TokenInvalid()
         if payload.get("ver") != user.token_version:
             raise TokenRevoked()
+        if not user.email_verified:
+            raise EmailNotVerified()
         return (user, payload)
 
     def authenticate_header(self, request):

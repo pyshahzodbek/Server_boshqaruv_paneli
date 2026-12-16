@@ -164,3 +164,31 @@ class PasswordResetToken(models.Model):
             expires_at=timezone.now() + timedelta(minutes=ttl),
         )
         return obj, raw
+
+
+class EmailVerificationToken(models.Model):
+    """Email manziliga egalikni tasdiqlash uchun bir martalik token."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="email_tokens")
+    token_hash = models.CharField(max_length=64, db_index=True)
+    expires_at = models.DateTimeField()
+    used = models.BooleanField(default=False)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    @staticmethod
+    def hash_token(token: str) -> str:
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    def is_valid(self) -> bool:
+        return not self.used and self.expires_at > timezone.now()
+
+    @classmethod
+    def issue(cls, user):
+        raw = secrets.token_urlsafe(32)
+        ttl = settings.SECURITY["EMAIL_VERIFICATION_TTL_MINUTES"]
+        obj = cls.objects.create(
+            user=user,
+            token_hash=cls.hash_token(raw),
+            expires_at=timezone.now() + timedelta(minutes=ttl),
+        )
+        return obj, raw

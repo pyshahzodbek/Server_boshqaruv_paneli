@@ -13,6 +13,7 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [totpCode, setTotpCode] = useState("");
   const [needTotp, setNeedTotp] = useState(false);
+  const [unverifiedEmail, setUnverifiedEmail] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -25,6 +26,7 @@ export function LoginPage() {
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    setUnverifiedEmail("");
     setLoading(true);
     try {
       await login(email, password, totpCode || undefined);
@@ -34,6 +36,9 @@ export function LoginPage() {
       if (code === "totp_required") {
         setNeedTotp(true);
         setError("Ikki faktorli kodni kiriting.");
+      } else if (code === "email_not_verified") {
+        setError(getApiError(err));
+        setUnverifiedEmail(email);
       } else {
         setError(getApiError(err));
       }
@@ -64,6 +69,17 @@ export function LoginPage() {
           {loading ? <Spinner /> : "Kirish"}
         </Button>
       </form>
+
+      {unverifiedEmail && (
+        <p className="mt-3 text-center text-sm">
+          <Link
+            to={`/verify-email?email=${encodeURIComponent(unverifiedEmail)}`}
+            className="text-brand-600 hover:underline"
+          >
+            Tasdiqlash havolasini qayta yuborish
+          </Link>
+        </p>
+      )}
 
       <div className="my-4 flex items-center gap-3 text-xs text-slate-400">
         <div className="h-px flex-1 bg-slate-200" /> yoki <div className="h-px flex-1 bg-slate-200" />

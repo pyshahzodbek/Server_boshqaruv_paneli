@@ -62,6 +62,11 @@ class TokenRefreshView(APIView):
                 {"detail": "Token bekor qilingan.", "code": "token_revoked"},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
+        if not user.email_verified:
+            return Response(
+                {"detail": "Email tasdiqlanmagan.", "code": "email_not_verified"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         return Response(create_token_pair(user))
 
