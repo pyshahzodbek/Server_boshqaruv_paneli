@@ -10,7 +10,8 @@ function statusTone(status: AccessRequest["status"]) {
 }
 
 export function AccessRequestsPage() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, can } = useAuth();
+  const canRequestJit = can("operator");
   const qc = useQueryClient();
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
@@ -59,7 +60,7 @@ export function AccessRequestsPage() {
         </div>
       )}
 
-      {!isAdmin && (
+      {!isAdmin && canRequestJit && (
         <Card className="mb-4">
           <form
             onSubmit={(e) => {
@@ -79,6 +80,14 @@ export function AccessRequestsPage() {
             </Button>
           </form>
         </Card>
+      )}
+      {!isAdmin && !canRequestJit && (
+        <div className="mb-4">
+          <Alert kind="info">
+            JIT admin huquqini so'rash faqat operator roliga berilgan. Admin sizga operator rolini
+            biriktirsa, so'rov yuborishingiz mumkin.
+          </Alert>
+        </div>
       )}
 
       <Card className="p-0">
