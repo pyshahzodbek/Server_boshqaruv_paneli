@@ -3,7 +3,7 @@
 **Fan:** Foydalanishlarni boshqarish (autentifikatsiya va avtorizatsiya)  
 **Variant:** 28 — Server boshqaruv paneli  
 **Talaba:** RAVSHANOV SHAHZOD MURODULLOYEVICH — AMIT-KUN-AX-UZ-2402  
-**Live (Alwaysdata):** https://shakhzodravshanov.alwaysdata.net
+**Live (Alwaysdata):** https://shakhzodravshanov.alwaysdata.net/login
 
 Serverlarni guruhlar bo'yicha boshqarish uchun veb-panel. Asosiy urg'u biznes-funksiyalarga
 emas, balki **autentifikatsiya** (kim kirmoqda?) va **avtorizatsiya** (nimaga ruxsat bor?)
