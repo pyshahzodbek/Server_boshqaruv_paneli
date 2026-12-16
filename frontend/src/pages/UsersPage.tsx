@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Badge, Button, Card, Empty, PageHeader, Select, Spinner } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { api, ensureCsrf, getApiError } from "../lib/api";
-import type { Paginated, Role, User } from "../lib/types";
+import type { Group, Paginated, Role, User } from "../lib/types";
 
 interface SessionInfo {
   id: number;
@@ -33,6 +33,14 @@ export function UsersPage() {
     queryFn: async () => (await api.get<Role[]>("/roles/")).data,
   });
 
+  const groupsQuery = useQuery({
+    queryKey: ["groups"],
+    queryFn: async () => {
+      const data = (await api.get<Paginated<Group> | Group[]>("/groups/")).data;
+      return Array.isArray(data) ? data : data.results;
+    },
+  });
+
   const sessionsQuery = useQuery({
     queryKey: ["sessions", sessionsFor],
     enabled: sessionsFor !== null,
@@ -49,6 +57,15 @@ export function UsersPage() {
     onError: (err) => setError(getApiError(err)),
   });
 
+  const groupMutation = useMutation({
+    mutationFn: async ({ id, group }: { id: number; group: number | null }) => {
+      await ensureCsrf();
+      return api.patch(`/users/${id}/group/`, { group });
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
+    onError: (err) => setError(getApiError(err)),
+  });
+
   const blockMutation = useMutation({
     mutationFn: async ({ id, is_active }: { id: number; is_active: boolean }) => {
       await ensureCsrf();
@@ -60,10 +77,11 @@ export function UsersPage() {
 
   const users = usersQuery.data ?? [];
   const roles = rolesQuery.data ?? [];
+  const groups = groupsQuery.data ?? [];
 
   return (
     <div>
-      <PageHeader title="Foydalanuvchilar" subtitle="Rol berish/olish, bloklash, faol sessiyalar (C5)" />
+      <PageHeader title="Foydalanuvchilar" subtitle="Rol/guruh berish, bloklash, faol sessiyalar (C5)" />
       {error && (
         <div className="mb-4">
           <Alert kind="error">{error}</Alert>
@@ -98,9 +116,26 @@ export function UsersPage() {
                     <tr key={u.id} className="border-b border-slate-100 last:border-0">
                       <td className="px-4 py-3">
                         <div className="font-medium">{u.email}</div>
-                        <div className="text-xs text-slate-400">{u.full_name || "—"}</div>
+                        <div className="text-xs text-slate-400">{u.full_name || "-"}</div>
                       </td>
-                      <td className="px-4 py-3">{u.group_name ?? "—"}</td>
+                      <td className="px-4 py-3">
+                        <Select
+                          value={u.group == null ? "" : String(u.group)}
+                          onChange={(e) => {
+                            setError("");
+                            const v = e.target.value;
+                            groupMutation.mutate({ id: u.id, group: v === "" ? null : Number(v) });
+                          }}
+                          className="w-40"
+                        >
+                          <option value="">-</option>
+                          {groups.map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {g.name}
+                            </option>
+                          ))}
+                        </Select>
+                      </td>
                       <td className="px-4 py-3">
                         <Select
                           value={u.role ?? ""}
@@ -111,6 +146,9 @@ export function UsersPage() {
                           }}
                           className="w-32"
                         >
+                          <option value="" disabled>
+                            Tanlang
+                          </option>
                           {roles.map((r) => (
                             <option key={r.slug} value={r.slug}>
                               {r.slug}
@@ -165,7 +203,7 @@ export function UsersPage() {
                 <li key={s.id} className="rounded-lg border border-slate-200 p-2">
                   <div className="font-mono text-xs">{s.session_key}</div>
                   <div className="text-slate-500">
-                    IP: {s.ip_address || "—"} · Oxirgi: {new Date(s.last_seen).toLocaleString()}
+                    IP: {s.ip_address || "-"} | Oxirgi: {new Date(s.last_seen).toLocaleString()}
                   </div>
                 </li>
               ))}

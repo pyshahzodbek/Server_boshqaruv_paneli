@@ -68,6 +68,37 @@ class UserBlockView(APIView):
         return Response(UserSerializer(target).data)
 
 
+class UserGroupUpdateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, pk):
+        if not user_has_perm(request.user, "user.role"):
+            raise PermissionDenied("Ruxsat yo'q.")
+        target = get_object_or_404(User, pk=pk)
+        group_id = request.data.get("group")
+        if group_id in (None, "", 0, "0"):
+            target.group = None
+            target.save(update_fields=["group", "updated_at"])
+        else:
+            from servers.models import ServerGroup
+
+            group = ServerGroup.objects.filter(pk=group_id).first()
+            if group is None:
+                return Response(
+                    {"detail": "Noto'g'ri guruh.", "code": "invalid_group"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            target.group = group
+            target.save(update_fields=["group", "updated_at"])
+        log_event(
+            request,
+            action="user.group_change",
+            resource=f"user:{target.id}",
+            metadata={"target_user": target.email, "group": target.group.name if target.group_id else None},
+        )
+        return Response(UserSerializer(target).data)
+
+
 class UserSessionsView(APIView):
     permission_classes = [IsAuthenticated]
 
